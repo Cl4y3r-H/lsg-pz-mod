@@ -1,6 +1,6 @@
 # LSGMod — LifeSync-Games para Project Zomboid (Build 42)
 
-Versión 0.4.0 · Integración con el overlay del cliente de escritorio LSG, además de las actividades 2.4, 2.6, 2.7, 2.9 y 2.12 de la carta Gantt.
+Versión 0.4.1 · Integración con el overlay del cliente de escritorio LSG, compatibilidad opcional con KnoxMap, además de las actividades 2.4, 2.6, 2.7, 2.9 y 2.12 de la carta Gantt.
 
 El saldo y los canjes se muestran en el **overlay del cliente LSG** (E. Rodríguez), que se
 dibuja sobre el juego (tecla **F3** del cliente). El mod recibe las recompensas canjeadas
@@ -40,6 +40,7 @@ lsg-mod/
 │   ├── 42/media/lua/client/LSG_Main.lua            ← estado, login, tareas, tecla F9
 │   ├── 42/media/lua/client/LSG_Rewards.lua         ← catálogo y aplicación de recompensas
 │   ├── 42/media/lua/client/UI/ISLifeSyncWindow.lua ← ventana (ISCollapsableWindow)
+│   ├── 42/media/lua/client/LSG_Compat.lua          ← compatibilidad opcional (KnoxMap)
 │   └── common/
 ├── java/src/main/java/cl/usach/lsg/
 │   ├── Main.java          ← ZombieBuddy lo ejecuta al cargar el JAR
@@ -76,6 +77,33 @@ lsg-mod/
 | `lsgModRewardHeartbeat(listo)` | Latido de cada tick (`"1"` si hay personaje vivo) |
 | `lsgModRewardNext()` | `""` o `<ticket>\|<reward_id>` |
 | `lsgModRewardDone(ticket, res)` | `res`: `OK`, `UNKNOWN_REWARD\|...`, `GAME_NOT_READY\|...` o `FAILED\|...` |
+
+## Compatibilidad con KnoxMap
+
+[KnoxMap](https://github.com/spytheeuclidean-a11y/knoxmap) convierte lugares reales en mapas jugables
+de Build 42. LSGMod funciona **con y sin** KnoxMap:
+
+- KnoxMap no figura en `mod.info`: es opcional y nunca se exige.
+- `LSG_Compat.lua` detecta al cargar la partida la API `KnoxMapResetLoot`, que traen tanto el mod
+  KnoxMapTools (Workshop 3806764280) como cada mapa generado por KnoxMap.
+- El resultado queda en `console.txt` (`[LSGMod] Compatibilidad: ...`, con el nombre del mapa) y, si se
+  detecta, la ventana F9 muestra «KnoxMap detectado: mapa real compatible».
+- `LSG.Compat.restockBuilding(player, square)` deja preparada una posible recompensa «Reabastecer
+  edificio». No está en el catálogo: KnoxMapTools ya ofrece «Reset loot» gratis e ilimitado desde el
+  menú contextual, y cómo tratarlo es una decisión de diseño pendiente.
+- Todas las llamadas a KnoxMap van dentro de `pcall`, y LSGMod nunca escribe en su tabla global.
+
+| Combinación de prueba | Resultado esperado en `console.txt` |
+|---|---|
+| Mapa original, sin KnoxMapTools | `Compatibilidad: KnoxMap no instalado` |
+| Mapa original, con KnoxMapTools | `Compatibilidad: KnoxMap disponible (KnoxMapTools)` |
+| Mapa generado por KnoxMap | `Compatibilidad: KnoxMap disponible (...)` y el nombre del mapa |
+
+## Cambios en 0.4.1
+
+- Nuevo `LSG_Compat.lua`: detección opcional de KnoxMap y adaptador para una posible recompensa de reabastecimiento.
+- La ventana F9 indica cuando KnoxMap está disponible.
+- El instalador verifica también `LSG_Rewards.lua` y `LSG_Compat.lua`.
 
 ## Cambios en 0.4.0
 

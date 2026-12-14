@@ -165,6 +165,12 @@ function ISLifeSyncWindow:render()
         drawColored(self, "Actualizado hace " .. tostring(math.max(secs, 0)) .. " s", PAD, y + 4, COLORS.muted)
     end
 
+    -- Compatibilidad con otros mods (por ejemplo, mapas reales de KnoxMap).
+    local compat = LSG.Compat and LSG.Compat.summary and LSG.Compat.summary()
+    if compat then
+        drawColored(self, compat, PAD, y + 4 + self.lineH, COLORS.muted)
+    end
+
     -- Mensaje de error o aviso, encima de los botones.
     if st.message then
         local btnTop = self.btnRefresh and self.btnRefresh:getY() or (self:getHeight() - 40)

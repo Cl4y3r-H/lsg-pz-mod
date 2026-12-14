@@ -33,7 +33,7 @@ Copy-Item -Path $origen -Destination $mods -Recurse
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 
 $ok = $true
-foreach ($f in @("42\mod.info", "42\media\java\LSGMod.jar", "42\media\lua\client\LSG_Main.lua", "42\media\lua\client\UI\ISLifeSyncWindow.lua")) {
+foreach ($f in @("42\mod.info", "42\media\java\LSGMod.jar", "42\media\lua\client\LSG_Main.lua", "42\media\lua\client\UI\ISLifeSyncWindow.lua", "42\media\lua\client\LSG_Rewards.lua", "42\media\lua\client\LSG_Compat.lua")) {
     if (Test-Path (Join-Path $destino $f)) { Write-Host "  OK      $f" -ForegroundColor Green }
     else { Write-Host "  FALTA   $f" -ForegroundColor Red; $ok = $false }
 }

@@ -23,7 +23,7 @@ import se.krka.kahlua.integration.annotations.LuaMethod;
  */
 public class LsgMod {
 
-    public static final String VERSION = "0.4.0";
+    public static final String VERSION = "0.4.1";
 
     private static LsgConfig config;
     private static LsgSession session;

@@ -1,11 +1,12 @@
 --[[
   LSGMod — cliente Lua del mod LifeSync-Games para Project Zomboid (Build 42).
 
-  Versión 0.4.0:
+  Versión 0.4.1:
     * Al cargar la partida: inicia el adaptador de recompensas para el overlay del
       cliente LSG (LSG_Rewards.lua) y, si hay cuenta configurada, inicia sesión en LSG.
     * Tecla F9: abre o cierra la ventana LifeSync-Games con el saldo por dimensión.
       Es opcional: el saldo y los canjes se ven en el overlay del cliente LSG (F3).
+    * LSG_Compat.lua detecta, de forma opcional, mapas reales generados con KnoxMap.
 
   Toda la red ocurre en Java (hilos secundarios). Lua solo inicia tareas y consulta
   su resultado cada pocos ticks, así el juego nunca se congela.
