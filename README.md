@@ -1,11 +1,11 @@
 # LSGMod — LifeSync-Games para Project Zomboid (Build 42)
 
-Versión 0.4.1 · Integración con el overlay del cliente de escritorio LSG, compatibilidad opcional con KnoxMap, además de las actividades 2.4, 2.6, 2.7, 2.9 y 2.12 de la carta Gantt.
+Versión 0.5.0 · Integración con el overlay del cliente de escritorio LSG, compatibilidad opcional con KnoxMap, además de las actividades 2.4, 2.6, 2.7, 2.9 y 2.12 de la carta Gantt.
 
 El saldo y los canjes se muestran en el **overlay del cliente LSG** (E. Rodríguez), que se
 dibuja sobre el juego (tecla **F3** del cliente). El mod recibe las recompensas canjeadas
 mediante un servidor local en `127.0.0.1:7878` y las aplica en la partida: objetos en el
-inventario o multiplicadores de experiencia (GDD, Tabla 3.2).
+inventario o bonos de experiencia por rama de habilidad que se suman a los libros (GDD, Tabla 3.2).
 
 La ventana propia del mod (**F9**) se mantiene como opción secundaria para ver el saldo; solo
 funciona si se configura una cuenta en `lsg.properties`.
@@ -55,7 +55,7 @@ lsg-mod/
 │   └── MiniJson.java      ← parser JSON sin dependencias
 ├── tools/ModCheck.java    ← 12 pruebas contra un servidor LSG falso
 ├── tools/AdapterCheck.java ← 27 pruebas del contrato del adaptador (hace de overlay y de Lua)
-├── tools/lua_test/        ← 16 pruebas de los .lua con la API del juego simulada
+├── tools/lua_test/        ← 29 pruebas de los .lua con la API del juego simulada
 ├── tools/check_catalogo.py ← verifica que el catálogo de Lua y el JSON coincidan
 ├── tools/lsg/             ← scripts de la cuenta LSG: sensores y registro del juego/mecánicas
 ├── docs/integracion_overlay.md ← cómo registrar el juego y probar con el overlay
@@ -87,17 +87,43 @@ de Build 42. LSGMod funciona **con y sin** KnoxMap:
 - `LSG_Compat.lua` detecta al cargar la partida la API `KnoxMapResetLoot`, que traen tanto el mod
   KnoxMapTools (Workshop 3806764280) como cada mapa generado por KnoxMap.
 - El resultado queda en `console.txt` (`[LSGMod] Compatibilidad: ...`, con el nombre del mapa) y, si se
-  detecta, la ventana F9 muestra «KnoxMap detectado: mapa real compatible».
+  detecta, la ventana F9 muestra «KnoxMap detectado (KnoxMapTools)» o «KnoxMap detectado (mapa
+  generado por KnoxMap)».
 - `LSG.Compat.restockBuilding(player, square)` deja preparada una posible recompensa «Reabastecer
   edificio». No está en el catálogo: KnoxMapTools ya ofrece «Reset loot» gratis e ilimitado desde el
   menú contextual, y cómo tratarlo es una decisión de diseño pendiente.
 - Todas las llamadas a KnoxMap van dentro de `pcall`, y LSGMod nunca escribe en su tabla global.
 
-| Combinación de prueba | Resultado esperado en `console.txt` |
-|---|---|
-| Mapa original, sin KnoxMapTools | `Compatibilidad: KnoxMap no instalado` |
-| Mapa original, con KnoxMapTools | `Compatibilidad: KnoxMap disponible (KnoxMapTools)` |
-| Mapa generado por KnoxMap | `Compatibilidad: KnoxMap disponible (...)` y el nombre del mapa |
+| Combinación de prueba | Resultado esperado en `console.txt` | Probado (B42.22.2, 14-12-2026) |
+|---|---|---|
+| Mapa original, sin KnoxMapTools | `Compatibilidad: KnoxMap no instalado` | Sí: correcto; ventana F9 sin línea de KnoxMap, saldo 10 pts Físico |
+| Mapa original, con KnoxMapTools | `Compatibilidad: KnoxMap disponible (KnoxMapTools)` | Sí: correcto; KnoxMapTools cargó sin errores y la ventana F9 muestra la línea |
+| Mapa generado por KnoxMap | `Compatibilidad: KnoxMap disponible (...)` y el nombre del mapa | Sí (B42.23, 15-12-2026): `KnoxMap disponible (mapa generado por KnoxMap); mapa: Campus_USACH` |
+
+El menú contextual «Reset loot» de KnoxMapTools no se pudo revisar de forma automática y queda por
+confirmar a mano (clic derecho en el suelo, con KnoxMapTools activo).
+
+## Cambios en 0.5.0
+
+- **Overlay "Server Offline" corregido.** El overlay del cliente LSG consulta `http://localhost:7878`
+  con 2 s de espera para conectar; en Windows, `localhost` se intenta primero por IPv6 y el overlay
+  no reintenta por IPv4. El adaptador ahora escucha en `127.0.0.1:7878` y también en `[::1]:7878`
+  (si el equipo no tiene IPv6, sigue solo en IPv4).
+- **Bono de experiencia acumulable con los libros.** Antes la recompensa usaba el mismo multiplicador
+  que el libro (`addXpMultiplier`), y el juego guarda uno solo por habilidad: el último aplicado
+  anulaba al otro. Ahora el bono de LSG se guarda aparte (ModData del personaje) y se aplica en el
+  evento `AddXP` sobre la experiencia que ya calculó el juego. Libro vol. 1 (x3) + recompensa vol. 1
+  (x3) = x9 en los niveles 1-2. Canjear dos veces el mismo volumen suma los aumentos (x5). El bono
+  termina solo al superar el nivel máximo, con aviso sobre el personaje.
+- **12 recompensas nuevas de aprendizaje (403-414):** Primeros auxilios, Cocina, Electricidad,
+  Mecánica, Agricultura y Costura, volúmenes 1 (x3, niveles 1-2, 10 pts) y 2 (x5, niveles 3-4,
+  20 pts), atributo Lingüístico. En total el catálogo tiene 20 recompensas.
+- Documentación: registro con la API local del cliente, vincular el jugador y reiniciar el cliente,
+  puntos de prueba y prueba de una recompensa sin cobrar puntos (`docs/integracion_overlay.md`, 2.4 a 2.7).
+- Probado en Build 42.23 (17-12-2026): `Versión 0.5.0`, adaptador en IPv4 e IPv6 con 20 recompensas,
+  y la recompensa 403 aplicada en el personaje.
+- Pruebas: `ModCheck` 12, `AdapterCheck` 27 (más una de IPv6 que se omite en equipos sin IPv6) y
+  pruebas de Lua 29.
 
 ## Cambios en 0.4.1
 
@@ -209,7 +235,7 @@ Servidor caído → ERROR|NETWORK .......................... OK
 Resultado: 12 aprobadas, 0 fallidas
 ```
 
-Además: `AdapterCheck` (27 pruebas del contrato del overlay), `tools/lua_test` (16 pruebas de Lua)
+Además: `AdapterCheck` (27 pruebas del contrato del overlay), `tools/lua_test` (29 pruebas de Lua)
 y `tools/check_catalogo.py`. Todas se ejecutan en GitHub Actions.
 
 ## Compilación

@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Adaptador de recompensas para el cliente de escritorio LSG (overlay de E. Rodríguez).
  *
  * Implementa el contrato "LSG Game Adapter API 1.0.0": un servidor HTTP local en
- * 127.0.0.1:7878 que el cliente usa después de cobrar un canje en LifeSync-Games.
+ * 127.0.0.1:7878 (y también en [::1]:7878, ver {@link #openIpv6Loopback}) que el
+ * cliente usa después de cobrar un canje en LifeSync-Games.
  *
  *   GET  /health  → 200 {"status":"ok","game_ready":true|false}
  *   POST /reward  {"reward_id": n}
@@ -67,6 +68,8 @@ final class LsgAdapter {
     private static volatile boolean playerReady = false;
     private static volatile long lastHeartbeat = 0;
     private static ServerSocket server;
+    /** Segundo socket en [::1]; null si el equipo no tiene IPv6. */
+    private static ServerSocket server6;
     private static ExecutorService handlers;
     private static int port = -1;
 
@@ -93,7 +96,7 @@ final class LsgAdapter {
         }
         if (server != null && !server.isClosed()) return "OK|" + port;
         try {
-            ServerSocket s = new ServerSocket(requestedPort, 16, InetAddress.getLoopbackAddress());
+            ServerSocket s = new ServerSocket(requestedPort, 16, InetAddress.getByAddress(IPV4_LOOPBACK));
             server = s;
             port = s.getLocalPort();
             handlers = Executors.newFixedThreadPool(4, r -> {
@@ -101,10 +104,10 @@ final class LsgAdapter {
                 t.setDaemon(true);
                 return t;
             });
-            Thread accept = new Thread(() -> acceptLoop(s), "lsg-adapter-accept");
-            accept.setDaemon(true);            // no impide cerrar el juego
-            accept.start();
+            startAcceptThread(s, "lsg-adapter-accept");
+            server6 = openIpv6Loopback(port);
             log("Adaptador de recompensas escuchando en http://127.0.0.1:" + port
+                    + (server6 != null ? " y http://[::1]:" + port : "")
                     + " (" + SUPPORTED.size() + " recompensas)");
             return "OK|" + port;
         } catch (IOException e) {
@@ -114,10 +117,43 @@ final class LsgAdapter {
         }
     }
 
+    private static final byte[] IPV4_LOOPBACK = {127, 0, 0, 1};
+    private static final byte[] IPV6_LOOPBACK = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+
+    /**
+     * Abre también [::1] en el mismo puerto. El overlay del cliente LSG (lsg-overlay.exe,
+     * hecho con cpp-httplib) consulta http://localhost:7878/health cada 5 s con 2 s de
+     * espera para conectar. En Windows, "localhost" se resuelve primero a ::1; si nadie
+     * escucha ahí, ese intento se agota, el overlay no reintenta por 127.0.0.1 y muestra
+     * "Server Offline" (todas las recompensas quedan "Unavailable"). Es opcional: sin IPv6,
+     * el adaptador sigue funcionando en 127.0.0.1.
+     */
+    private static ServerSocket openIpv6Loopback(int p) {
+        try {
+            ServerSocket s6 = new ServerSocket(p, 16, InetAddress.getByAddress(IPV6_LOOPBACK));
+            startAcceptThread(s6, "lsg-adapter-accept-v6");
+            return s6;
+        } catch (IOException e) {
+            log("Sin IPv6 (::1) para el adaptador, sigue solo en 127.0.0.1: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void startAcceptThread(ServerSocket s, String name) {
+        Thread accept = new Thread(() -> acceptLoop(s), name);
+        accept.setDaemon(true);                // no impide cerrar el juego
+        accept.start();
+    }
+
+    /** Indica si el adaptador también atiende en [::1] (para pruebas y diagnóstico). */
+    static boolean listensOnIpv6() { return server6 != null && !server6.isClosed(); }
+
     /** Solo para pruebas: cierra el servidor y limpia el estado. */
     static synchronized void stop() {
         try { if (server != null) server.close(); } catch (IOException ignored) { }
+        try { if (server6 != null) server6.close(); } catch (IOException ignored) { }
         server = null;
+        server6 = null;
         if (handlers != null) handlers.shutdownNow();
         handlers = null;
         QUEUE.clear();

@@ -1,5 +1,5 @@
 --[[
-  LSGMod — recompensas canjeadas desde el overlay del cliente LSG (versión 0.4.0).
+  LSGMod — recompensas canjeadas desde el overlay del cliente LSG (versión 0.5.0).
 
   Flujo (contrato "LSG Game Adapter API" del cliente de escritorio LSG):
     1. El jugador canjea una mecánica en el overlay (tecla F3 del cliente LSG).
@@ -10,7 +10,8 @@
 
   Cada reward_id de este catálogo debe coincidir con el campo "reward_id" de las
   opciones de la mecánica registrada en LifeSync-Games (junto a cost_amount y
-  attribute_id). Ver docs/registro_mecanicas.md.
+  attribute_id). El catálogo para LSG está en tools/lsg/catalogo_recompensas.json
+  (tools/check_catalogo.py verifica que ambos coincidan).
 
   IMPORTANTE: los puntos ya se cobraron cuando llega la recompensa. Por eso el
   catálogo se valida al cargar la partida: una entrada inválida (objeto que no
@@ -27,8 +28,19 @@ local MAX_PER_TICK = 5
 -- ------------------------------------------------------------------ catálogo
 -- Valores provisionales del GDD (Memoria, cap. 3, Tabla 3.2).
 --   kind = "item":          entrega count unidades de item (tipo completo, p. ej. "Base.Nails")
---   kind = "xp_multiplier": multiplicador de experiencia para perk entre minLevel y maxLevel,
---                           igual que al leer el libro de habilidad correspondiente
+--   kind = "xp_multiplier": bono de experiencia en perk mientras el nivel esté entre minLevel
+--                           (incluido) y maxLevel (excluido). Se acumula con el libro de
+--                           habilidad: ver "Bono de experiencia" más abajo.
+-- Los volúmenes 1 y 2 usan los mismos multiplicadores que los libros de Build 42 (x3 y x5).
+local function vol1(perk, label)
+    return { name = label .. " vol. 1 (x3, niveles 1-2)", kind = "xp_multiplier",
+             perk = perk, multiplier = 3, minLevel = 0, maxLevel = 2 }
+end
+local function vol2(perk, label)
+    return { name = label .. " vol. 2 (x5, niveles 3-4)", kind = "xp_multiplier",
+             perk = perk, multiplier = 5, minLevel = 2, maxLevel = 4 }
+end
+
 R.catalog = {
     -- Insumos (Físico)
     [101] = { name = "Clavos",            kind = "item", item = "Base.Nails",      count = 25 },
@@ -39,11 +51,21 @@ R.catalog = {
     [202] = { name = "Antibi\195\179ticos",      kind = "item", item = "Base.Antibiotics",  count = 1 },
     -- Anti-azar (Lingüístico)
     [301] = { name = "Revista de generadores", kind = "item", item = "Base.ElectronicsMag4", count = 1 },
-    -- Aprendizaje (Lingüístico): ejemplo con Carpintería, volúmenes 1 y 2
-    [401] = { name = "Carpinter\195\173a vol. 1 (x3, niveles 1-2)", kind = "xp_multiplier",
-              perk = "Woodwork", multiplier = 3, minLevel = 0, maxLevel = 2 },
-    [402] = { name = "Carpinter\195\173a vol. 2 (x5, niveles 3-4)", kind = "xp_multiplier",
-              perk = "Woodwork", multiplier = 5, minLevel = 2, maxLevel = 4 },
+    -- Aprendizaje (Lingüístico): bono de experiencia por rama de habilidad (perk de Build 42)
+    [401] = vol1("Woodwork",    "Carpinter\195\173a"),
+    [402] = vol2("Woodwork",    "Carpinter\195\173a"),
+    [403] = vol1("Doctor",      "Primeros auxilios"),
+    [404] = vol2("Doctor",      "Primeros auxilios"),
+    [405] = vol1("Cooking",     "Cocina"),
+    [406] = vol2("Cooking",     "Cocina"),
+    [407] = vol1("Electricity", "Electricidad"),
+    [408] = vol2("Electricity", "Electricidad"),
+    [409] = vol1("Mechanics",   "Mec\195\161nica"),
+    [410] = vol2("Mechanics",   "Mec\195\161nica"),
+    [411] = vol1("Farming",     "Agricultura"),
+    [412] = vol2("Farming",     "Agricultura"),
+    [413] = vol1("Tailoring",   "Costura"),
+    [414] = vol2("Tailoring",   "Costura"),
 }
 
 R.status = "stopped"    -- "stopped" | "listening" | "error"
@@ -113,8 +135,92 @@ local function giveItems(player, fullType, count)
     return onFloor
 end
 
-local function applyXpMultiplier(player, e)
-    player:getXp():addXpMultiplier(Perks[e.perk], e.multiplier, e.minLevel, e.maxLevel)
+-- ------------------------------------------------------- bono de experiencia
+-- El juego guarda UN solo multiplicador de experiencia por habilidad (XP.addXpMultiplier
+-- reemplaza el anterior). Leer un libro lo fija al terminar y, mientras se lee, lo sube si
+-- es mayor que el actual. Si la recompensa usara esa misma función, libro y recompensa se
+-- pisarían: el último aplicado anularía al otro.
+--
+-- Por eso el bono de LSG va aparte, en el ModData del personaje (se guarda con la partida),
+-- y se aplica en el evento AddXP. Ese evento recibe la experiencia que el juego ya calculó
+-- con el libro, los rasgos y las opciones de sandbox, así que el bono la multiplica:
+--     experiencia final = experiencia del juego x multiplicador de LSG
+-- Ejemplo: libro de Carpintería vol. 1 (x3) + recompensa vol. 1 (x3) = x9 en los niveles 1-2.
+-- Si se canjea dos veces el mismo volumen, o hay dos bonos de LSG para el mismo nivel, sus
+-- aumentos se suman: dos veces x3 da 1 + 2 + 2 = x5 (sobre lo que dé el juego).
+local BONUS_KEY = "LSGXpBonus"
+local addingBonus = false      -- evita que el AddXP del propio bono vuelva a disparar el evento
+local announced = {}           -- primer bono aplicado por habilidad en esta sesión (para el log)
+
+local function bonusTable(player, create)
+    local md = player:getModData()
+    if md[BONUS_KEY] == nil and create then md[BONUS_KEY] = {} end
+    return md[BONUS_KEY]
+end
+
+local function skillLabel(e)
+    return (string.gsub(e.name, " %(.*$", ""))     -- "Carpintería vol. 1 (x3, ...)" -> "Carpintería vol. 1"
+end
+
+-- Guarda el bono de la recompensa. Devuelve un aviso extra si no tendrá efecto.
+local function applyXpMultiplier(player, rewardId, e)
+    local level = player:getPerkLevel(Perks[e.perk])
+    if level >= e.maxLevel then
+        return " (ya tienes nivel " .. level .. ": este volumen no tiene efecto)"
+    end
+    local bonuses = bonusTable(player, true)
+    local key = tostring(rewardId)
+    local b = bonuses[key]
+    if b then
+        b.count = (b.count or 1) + 1
+    else
+        bonuses[key] = { perk = e.perk, multiplier = e.multiplier, minLevel = e.minLevel,
+                         maxLevel = e.maxLevel, count = 1, label = skillLabel(e) }
+    end
+    if level < e.minLevel then
+        return " (se activa al llegar al nivel " .. e.minLevel .. ")"
+    end
+    return ""
+end
+
+-- Evento AddXP(personaje, habilidad, cantidad): suma el bono de LSG a la experiencia ganada.
+function R.onAddXP(character, perk, amount)
+    if addingBonus or amount == nil or amount <= 0 or character == nil then return end
+    local ok, err = pcall(function()
+        local bonuses = bonusTable(character, false)
+        if bonuses == nil then return end
+        local level = character:getPerkLevel(perk)
+        local extraFactor, finished, active = 0, {}, nil
+        for key, b in pairs(bonuses) do
+            if Perks[b.perk] == perk then
+                if level >= b.maxLevel then
+                    table.insert(finished, key)
+                elseif level >= b.minLevel then
+                    extraFactor = extraFactor + (b.multiplier - 1) * (b.count or 1)
+                    active = active or b.label
+                end
+            end
+        end
+        for _, key in ipairs(finished) do
+            notifyPlayer(character, "LifeSync: termin\195\179 el bono de " .. tostring(bonuses[key].label))
+            bonuses[key] = nil
+        end
+        if extraFactor > 0 then
+            local extra = amount * extraFactor
+            addingBonus = true
+            -- AddXP(perk, cantidad, -, aplicarMultiplicadores = false, -, textoFlotante = false):
+            -- el bono no vuelve a pasar por el multiplicador del libro ni de los rasgos.
+            character:getXp():AddXP(perk, extra, false, false, false, false)
+            addingBonus = false
+            if not announced[active] then
+                announced[active] = true
+                log("Bono de experiencia activo (" .. tostring(active) .. "): x" .. (1 + extraFactor)
+                    .. " sobre la experiencia del juego, incluido el libro")
+            end
+        end
+    end)
+    addingBonus = false
+    if not ok then log("Error en el bono de experiencia: " .. tostring(err)) end
 end
 
 -- Devuelve el resultado para Java: OK | UNKNOWN_REWARD|... | GAME_NOT_READY|... | FAILED|...
@@ -132,8 +238,8 @@ local function applyReward(rewardId)
             if onFloor > 0 then text = text .. " (en el suelo: vas sobrecargado)" end
             notifyPlayer(player, text)
         elseif e.kind == "xp_multiplier" then
-            applyXpMultiplier(player, e)
-            notifyPlayer(player, "LifeSync: " .. e.name)
+            local note = applyXpMultiplier(player, rewardId, e)
+            notifyPlayer(player, "LifeSync: " .. e.name .. note)
         else
             error("tipo desconocido: " .. tostring(e.kind))
         end
@@ -190,6 +296,10 @@ function R.onTick()
         local rewardId = tonumber(string.sub(nextReward, sep + 1))
         lsgModRewardDone(ticket, applyReward(rewardId))
     end
+end
+
+if Events.AddXP then
+    Events.AddXP.Add(R.onAddXP)
 end
 
 if Events.OnTickEvenPaused then

@@ -9,7 +9,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 lua = (root / "mod/LSGMod/42/media/lua/client/LSG_Rewards.lua").read_text(encoding="utf-8")
-lua_ids = {int(x) for x in re.findall(r"^\s*\[(\d+)\]\s*=\s*\{", lua, re.MULTILINE)}
+lua_ids = {int(x) for x in re.findall(r"^\s*\[(\d+)\]\s*=", lua, re.MULTILINE)}
 data = json.loads((root / "tools/lsg/catalogo_recompensas.json").read_text(encoding="utf-8"))
 json_ids = [m["reward_id"] for m in data["mecanicas"]]
 

@@ -135,6 +135,14 @@ public class AdapterCheck {
         finally { if (other != null) other.close(); }
         check("14. El puerto queda ocupado por el adaptador (" + second + ")", busy);
 
+        // --- el overlay (lsg-overlay.exe) consulta http://localhost:7878, que en Windows es ::1
+        if (LsgAdapter.listensOnIpv6()) {
+            Res h6 = call("GET", "/health", null, "[::1]");
+            check("15. /health también responde en [::1] (localhost del overlay): " + h6, h6.status == 200);
+        } else {
+            System.out.println("  OMITIDA 15. /health en [::1]: este equipo no tiene IPv6 (el adaptador sigue en 127.0.0.1)");
+        }
+
         LsgAdapter.stop();
         System.out.println("\nResultado: " + passed + " aprobadas, " + failed + " fallidas");
         System.exit(failed == 0 ? 0 : 1);
@@ -173,7 +181,11 @@ public class AdapterCheck {
     static Res post(String path, String body) throws Exception { return call("POST", path, body); }
 
     static Res call(String method, String path, String body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
+        return call(method, path, body, "127.0.0.1");
+    }
+
+    static Res call(String method, String path, String body, String host) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(2000);
         c.setReadTimeout(10_000);

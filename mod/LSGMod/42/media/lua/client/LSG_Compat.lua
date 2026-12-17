@@ -71,8 +71,10 @@ end
 
 -- Texto breve para la ventana del mod; nil si no hay nada que mostrar.
 function C.summary()
-    if C.knoxmap.available then return "KnoxMap detectado: mapa real compatible" end
-    return nil
+    local k = C.knoxmap
+    if not k.available then return nil end
+    if k.modActive then return "KnoxMap detectado (KnoxMapTools)" end
+    return "KnoxMap detectado (mapa generado por KnoxMap)"
 end
 
 -- ------------------------------------------------- integración opcional (nivel 2)
